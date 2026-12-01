@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Pengawasan Anggaran</title>
+    <!-- Library Chart.js untuk Grafik -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Library SheetJS untuk Membaca File Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --border: #e2e8f0;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        h1 { margin: 0; font-size: 24px; }
+        .upload-box {
+            background: var(--card);
+            padding: 10px 16px;
+            border-radius: 8px;
+            border: 1px dashed var(--primary);
+            font-size: 14px;
+        }
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+        .card {
+            background: var(--card);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            border: 1px solid var(--border);
+        }
+        .kpi-title { font-size: 14px; color: #64748b; margin-bottom: 8px; }
+        .kpi-value { font-size: 24px; font-weight: bold; color: var(--primary); }
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        th { background-color: #f1f5f9; }
+        .status-aman { color: #16a34a; font-weight: bold; }
+        .status-waspada { color: #d97706; font-weight: bold; }
+        .status-over { color: #dc2626; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <div>
+            <h1>Dashboard Pengawasan Anggaran</h1>
+            <small style="color: #64748b;">Monitoring Pagu vs Realisasi Anggaran</small>
+        </div>
+        <div class="upload-box">
+            <label for="excelFile"><strong>Update Data Excel (.xlsx): </strong></label>
+            <input type="file" id="excelFile" accept=".xlsx, .xls" />
+        </div>
+    </header>
+
+    <!-- Kartu Ringkasan (KPI) -->
+    <div class="kpi-grid">
+        <div class="card">
+            <div class="kpi-title">Total Pagu Anggaran</div>
+            <div class="kpi-value" id="totalPagu">Rp 0</div>
+        </div>
+        <div class="card">
+            <div class="kpi-title">Total Realisasi</div>
+            <div class="kpi-value" id="totalRealisasi" style="color: #16a34a;">Rp 0</div>
+        </div>
+        <div class="card">
+            <div class="kpi-title">Sisa Anggaran</div>
+            <div class="kpi-value" id="sisaAnggaran" style="color: #0284c7;">Rp 0</div>
+        </div>
+        <div class="card">
+            <div class="kpi-title">Persentase Serapan</div>
+            <div class="kpi-value" id="persenSerapan" style="color: #d97706;">0%</div>
+        </div>
+    </div>
+
+    <!-- Grafik Visualisasi -->
+    <div class="chart-grid">
+        <div class="card">
+            <h3>Perbandingan Pagu vs Realisasi per Divisi/Pos</h3>
+            <canvas id="barChart"></canvas>
+        </div>
+        <div class="card">
+            <h3>Proporsi Realisasi Anggaran</h3>
+            <canvas id="doughnutChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Tabel Rincian -->
+    <div class="card">
+        <h3>Rincian Pengawasan Anggaran</h3>
+        <div style="overflow-x: auto;">
+            <table id="dataTable">
+                <thead>
+                    <tr>
+                        <th>Pos / Divisi</th>
+                        <th>Pagu (Rp)</th>
+                        <th>Realisasi (Rp)</th>
+                        <th>Sisa (Rp)</th>
+                        <th>Serapan (%)</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Data Awal (Dummy/Prototipe sebelum file Excel di-upload)
+    let budgetData = [
+        { pos: "Operasional Kantor", pagu: 150000000, realisasi: 110000000 },
+        { pos: "Pemasaran & Promosi", pagu: 200000000, realisasi: 185000000 },
+        { pos: "Pengembangan IT", pagu: 120000000, realisasi: 60000000 },
+        { pos: "Perjalanan Dinas", pagu: 80000000, realisasi: 82000000 },
+        { pos: "Pelatihan SDM", pagu: 50000000, realisasi: 25000000 }
+    ];
+
+    let barChartInstance = null;
+    let doughnutChartInstance = null;
+
+    const formatRupiah = (angka) => {
+        return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(angka);
+    };
+
+    function renderDashboard(data) {
+        let totalPagu = 0;
+        let totalRealisasi = 0;
+        const tbody = document.querySelector("#dataTable tbody");
+        tbody.innerHTML = "";
+
+        const labels = [];
+        const paguList = [];
+        const realisasiList = [];
+
+        data.forEach(item => {
+            const pagu = Number(item.pagu) || 0;
+            const realisasi = Number(item.realisasi) || 0;
+            const sisa = pagu - realisasi;
+            const persen = pagu > 0 ? ((realisasi / pagu) * 100).toFixed(1) : 0;
+
+            totalPagu += pagu;
+            totalRealisasi += realisasi;
+
+            labels.push(item.pos);
+            paguList.push(pagu);
+            realisasiList.push(realisasi);
+
+            let statusText = "Aman";
+            let statusClass = "status-aman";
+            if (persen > 100) {
+                statusText = "Over Budget";
+                statusClass = "status-over";
+            } else if (persen >= 85) {
+                statusText = "Mendekati Limit";
+                statusClass = "status-waspada";
+            }
+
+            tbody.innerHTML += `
+                <tr>
+                    <td><strong>${item.pos}</strong></td>
+                    <td>${formatRupiah(pagu)}</td>
+                    <td>${formatRupiah(realisasi)}</td>
+                    <td>${formatRupiah(sisa)}</td>
+                    <td>${persen}%</td>
+                    <td class="${statusClass}">${statusText}</td>
+                </tr>
+            `;
+        });
+
+        // Update KPI
+        const totalSisa = totalPagu - totalRealisasi;
+        const totalPersen = totalPagu > 0 ? ((totalRealisasi / totalPagu) * 100).toFixed(1) : 0;
+
+        document.getElementById("totalPagu").innerText = formatRupiah(totalPagu);
+        document.getElementById("totalRealisasi").innerText = formatRupiah(totalRealisasi);
+        document.getElementById("sisaAnggaran").innerText = formatRupiah(totalSisa);
+        document.getElementById("persenSerapan").innerText = totalPersen + "%";
+
+        // Render Charts
+        updateCharts(labels, paguList, realisasiList);
+    }
+
+    function updateCharts(labels, paguList, realisasiList) {
+        if (barChartInstance) barChartInstance.destroy();
+        if (doughnutChartInstance) doughnutChartInstance.destroy();
+
+        const ctxBar = document.getElementById('barChart').getContext('2d');
+        barChartInstance = new Chart(ctxBar, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: 'Pagu', data: paguList, backgroundColor: '#94a3b8' },
+                    { label: 'Realisasi', data: realisasiList, backgroundColor: '#2563eb' }
+                ]
+            },
+            options: { responsive: true }
+        });
+
+        const ctxDoughnut = document.getElementById('doughnutChart').getContext('2d');
+        doughnutChartInstance = new Chart(ctxDoughnut, {
+            type: 'doughnut',
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: realisasiList,
+                    backgroundColor: ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#8b5cf6', '#06b6d4']
+                }]
+            },
+            options: { responsive: true }
+        });
+    }
+
+    // Fitur Membaca File Excel
+    document.getElementById('excelFile').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const data = new Uint8Array(event.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+
+            // Mapping nama kolom Excel (Pastikan header Excel sesuai: Pos, Pagu, Realisasi)
+            const mappedData = jsonData.map(row => ({
+                pos: row['Pos'] || row['pos'] || row['Divisi'] || 'Tanpa Nama',
+                pagu: row['Pagu'] || row['pagu'] || 0,
+                realisasi: row['Realisasi'] || row['realisasi'] || 0
+            }));
+
+            renderDashboard(mappedData);
+        };
+        reader.readAsArrayBuffer(file);
+    });
+
+    // Jalankan pertama kali dengan data awal
+    renderDashboard(budgetData);
+</script>
+</body>
+</html>
